@@ -47,8 +47,13 @@ pub mod error;
 #[cfg(feature = "simple")]
 pub mod simple;
 
+/// Low-level PQC primitives (ML-KEM, ML-DSA, AES-256-GCM)
 #[cfg(feature = "pqc")]
 pub mod pqc;
+
+/// High-level PQC vault backend
+#[cfg(feature = "pqc")]
+pub mod pqc_vault;
 
 #[cfg(feature = "pqc")]
 use error::VaultError;
@@ -73,7 +78,7 @@ pub enum Vault {
 
     /// PQC-enhanced vault with TPM support
     #[cfg(feature = "pqc")]
-    Pqc(pqc::PqcVault),
+    Pqc(pqc_vault::PqcVault),
 }
 
 impl Vault {
@@ -92,13 +97,13 @@ impl Vault {
     /// Create a new PQC vault with default configuration
     #[cfg(feature = "pqc")]
     pub fn pqc(data_dir: impl AsRef<std::path::Path>) -> Self {
-        Self::Pqc(pqc::PqcVault::new(data_dir.as_ref().to_path_buf()))
+        Self::Pqc(pqc_vault::PqcVault::new(data_dir.as_ref().to_path_buf()))
     }
 
     /// Create a new PQC vault with custom configuration
     #[cfg(feature = "pqc")]
     pub fn pqc_with_config(data_dir: impl AsRef<std::path::Path>, config: VaultConfig) -> Self {
-        Self::Pqc(pqc::PqcVault::with_config(
+        Self::Pqc(pqc_vault::PqcVault::with_config(
             data_dir.as_ref().to_path_buf(),
             config,
         ))

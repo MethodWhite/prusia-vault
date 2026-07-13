@@ -3,6 +3,7 @@
 //! Based on the Synapsis vault implementation.
 
 use crate::error::{VaultError, VaultResult};
+use crate::pqc;
 use crate::VaultConfig;
 use aes_gcm::{
     aead::{Aead, KeyInit},
@@ -10,73 +11,24 @@ use aes_gcm::{
 };
 use base64;
 use getrandom;
-use pqcrypto_kyber::kyber512;
-use pqcrypto_traits::kem::{Ciphertext, PublicKey, SecretKey, SharedSecret};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
-fn encrypt(plaintext: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, String> {
-    let cipher =
-        aes_gcm::Aes256Gcm::new_from_slice(key).map_err(|e| format!("Key error: {}", e))?;
-
-    let mut nonce_bytes = [0u8; 12];
-    getrandom::getrandom(&mut nonce_bytes)
-        .map_err(|e| format!("Random generation failed: {}", e))?;
-    let nonce = aes_gcm::Nonce::from_slice(&nonce_bytes);
-
-    let ciphertext = cipher
-        .encrypt(nonce, plaintext)
-        .map_err(|e| format!("Encryption error: {}", e))?;
-
-    let mut result = Vec::new();
-    result.extend_from_slice(&nonce_bytes);
-    result.extend_from_slice(&ciphertext);
-
-    Ok(result)
+fn generate_mlkem_keypair() -> (Vec<u8>, Vec<u8>) {
+    pqc::pqc_generate_keypair()
 }
 
-fn decrypt(ciphertext: &[u8], key: &[u8; 32]) -> Result<Vec<u8>, String> {
-    if ciphertext.len() < 12 {
-        return Err("Ciphertext too short".to_string());
-    }
-
-    let nonce_bytes = &ciphertext[..12];
-    let data = &ciphertext[12..];
-
-    let cipher =
-        aes_gcm::Aes256Gcm::new_from_slice(key).map_err(|e| format!("Key error: {}", e))?;
-
-    let nonce = aes_gcm::Nonce::from_slice(nonce_bytes);
-
-    let plaintext = cipher
-        .decrypt(nonce, data)
-        .map_err(|e| format!("Decryption error: {}", e))?;
-
-    Ok(plaintext)
+fn mlkem_encapsulate(pk: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    let (ss, ct) = pqc::mlkem::MlKem::encapsulate(pk);
+    (ct.as_bytes().to_vec(), ss.as_ref().to_vec())
 }
 
-fn generate_kyber_keypair() -> Result<(Vec<u8>, Vec<u8>), String> {
-    let (pk, sk) = kyber512::keypair();
-    Ok((pk.as_bytes().to_vec(), sk.as_bytes().to_vec()))
-}
-
-fn kyber_encapsulate(pk: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
-    let public_key =
-        kyber512::PublicKey::from_bytes(pk).map_err(|e| format!("Invalid public key: {}", e))?;
-    let (ss, ct) = kyber512::encapsulate(&public_key);
-    Ok((ct.as_bytes().to_vec(), ss.as_bytes().to_vec()))
-}
-
-fn kyber_decapsulate(ct: &[u8], sk: &[u8]) -> Result<Vec<u8>, String> {
-    let secret_key =
-        kyber512::SecretKey::from_bytes(sk).map_err(|e| format!("Invalid secret key: {}", e))?;
-    let ciphertext =
-        kyber512::Ciphertext::from_bytes(ct).map_err(|e| format!("Invalid ciphertext: {}", e))?;
-    let ss = kyber512::decapsulate(&ciphertext, &secret_key);
-    Ok(ss.as_bytes().to_vec())
+fn mlkem_decapsulate(ct: &[u8], sk: &[u8]) -> Vec<u8> {
+    let ss = pqc::mlkem::MlKem::decapsulate(ct, sk);
+    ss.as_ref().to_vec()
 }
 
 const PQC_PASSPHRASE_ENV: &str = "PRUSIA_PQC_PASSPHRASE";
@@ -311,7 +263,7 @@ impl PqcVault {
 
             // Decrypt secret key using passphrase
             let key = derive_key_from_passphrase(&passphrase_env, &keypair.salt);
-            let decrypted_sk = decrypt(&keypair.encrypted_secret_key, &key).map_err(|e| {
+            let decrypted_sk = pqc::decrypt(&keypair.encrypted_secret_key, &key).map_err(|e| {
                 VaultError::PqcError(format!("Failed to decrypt PQC secret key: {}", e))
             })?;
 
@@ -327,16 +279,14 @@ impl PqcVault {
             *sk = Some(decrypted_sk);
         } else {
             // Generate new PQC keypair
-            let (public_key, secret_key) = generate_kyber_keypair().map_err(|e| {
-                VaultError::PqcError(format!("Failed to generate PQC keypair: {}", e))
-            })?;
+            let (secret_key, public_key) = generate_mlkem_keypair();
 
             // Encrypt secret key with passphrase
             let passphrase_env = std::env::var(PQC_PASSPHRASE_ENV)
                 .map_err(|_| VaultError::PqcError("PQC passphrase not set".to_string()))?;
             let salt = generate_nonce(16);
             let key = derive_key_from_passphrase(&passphrase_env, &salt);
-            let encrypted_secret_key = encrypt(&secret_key, &key).map_err(|e| {
+            let encrypted_secret_key = pqc::encrypt(&secret_key, &key).map_err(|e| {
                 VaultError::PqcError(format!("Failed to encrypt PQC secret key: {}", e))
             })?;
 
@@ -411,8 +361,7 @@ impl PqcVault {
             "PQC public key not initialized".to_string(),
         ))?;
 
-        let (ciphertext, shared_secret) = kyber_encapsulate(public_key)
-            .map_err(|e| VaultError::PqcError(format!("Kyber encapsulation failed: {}", e)))?;
+        let (ciphertext, shared_secret) = mlkem_encapsulate(public_key);
 
         // Ensure shared_secret is 32 bytes
         if shared_secret.len() != 32 {
@@ -424,7 +373,7 @@ impl PqcVault {
         let mut key = [0u8; 32];
         key.copy_from_slice(&shared_secret);
 
-        let encrypted_master_key = encrypt(master_key, &key)
+        let encrypted_master_key = pqc::encrypt(master_key, &key)
             .map_err(|e| VaultError::PqcError(format!("AES encryption failed: {}", e)))?;
 
         Ok(PqcEncryptedMasterKey {
@@ -445,8 +394,7 @@ impl PqcVault {
             "PQC secret key not initialized".to_string(),
         ))?;
 
-        let shared_secret = kyber_decapsulate(&enc.encrypted_secret_key, secret_key)
-            .map_err(|e| VaultError::PqcError(format!("Kyber decapsulation failed: {}", e)))?;
+        let shared_secret = mlkem_decapsulate(&enc.encrypted_secret_key, secret_key);
 
         if shared_secret.len() != 32 {
             return Err(VaultError::PqcError(format!(
@@ -457,7 +405,7 @@ impl PqcVault {
         let mut key = [0u8; 32];
         key.copy_from_slice(&shared_secret);
 
-        decrypt(&enc.encrypted_master_key, &key)
+        pqc::decrypt(&enc.encrypted_master_key, &key)
             .map_err(|e| VaultError::PqcError(format!("AES decryption failed: {}", e)))
     }
 
@@ -696,11 +644,12 @@ impl PqcVault {
         let mut nonce = [0u8; 12];
         getrandom::getrandom(&mut nonce)
             .map_err(|e| VaultError::Encryption(format!("random generation failed: {}", e)))?;
-        let nonce = Nonce::from_slice(&nonce);
+        let nonce = Nonce::try_from(nonce.as_ref())
+            .map_err(|e| VaultError::Encryption(format!("nonce error: {}", e)))?;
         let ciphertext = cipher
-            .encrypt(nonce, plaintext)
+            .encrypt(&nonce, plaintext)
             .map_err(|e| VaultError::Encryption(e.to_string()))?;
-        let mut result = nonce.to_vec();
+        let mut result = nonce.as_slice().to_vec();
         result.extend(ciphertext);
         Ok(result)
     }
@@ -718,9 +667,10 @@ impl PqcVault {
         }
         let key = Key::<Aes256Gcm>::from_slice(&mk.key);
         let cipher = Aes256Gcm::new(key);
-        let nonce = Nonce::from_slice(&ciphertext[..12]);
+        let nonce = Nonce::try_from(&ciphertext[..12])
+            .map_err(|e| VaultError::Decryption(format!("invalid nonce: {}", e)))?;
         let plaintext = cipher
-            .decrypt(nonce, &ciphertext[12..])
+            .decrypt(&nonce, &ciphertext[12..])
             .map_err(|_| VaultError::Decryption("Decryption failed".to_string()))?;
         Ok(plaintext)
     }
@@ -817,6 +767,7 @@ mod tests {
 
     #[test]
     fn test_pqc_vault_basic() {
+        std::env::set_var("PRUSIA_PQC_PASSPHRASE", "test-passphrase");
         let dir = tempdir().unwrap();
         let vault = PqcVault::new(dir.path().to_path_buf());
 
