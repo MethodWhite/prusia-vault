@@ -1,7 +1,7 @@
 use core::fmt;
-use pqcrypto_traits::kem::{
-    Ciphertext as KemCiphertextTrait, PublicKey as KemPublicKeyTrait,
-    SecretKey as KemSecretKeyTrait, SharedSecret as KemSharedSecretTrait,
+use ml_kem::{
+    Decapsulate, DecapsulationKey, Encapsulate, EncapsulationKey, Kem, KeyExport, KeyInit,
+    MlKem1024, TryKeyInit,
 };
 
 #[derive(Clone)]
@@ -72,56 +72,54 @@ impl MlKem {
     }
 
     pub fn keypair() -> (SecretKey, PublicKey) {
-        let (pk, sk) = pqcrypto_mlkem::mlkem1024_keypair();
+        let (dk, ek) = MlKem1024::generate_keypair();
         (
-            SecretKey(sk.as_bytes().to_vec()),
-            PublicKey(pk.as_bytes().to_vec()),
+            SecretKey(dk.to_bytes().as_slice().to_vec()),
+            PublicKey(ek.to_bytes().as_slice().to_vec()),
         )
     }
 
     pub fn encapsulate(pk: &[u8]) -> (SharedSecret, Ciphertext) {
-        use pqcrypto_mlkem::mlkem1024;
-        let pk_obj = mlkem1024::PublicKey::from_bytes(pk)
-            .expect("invalid ML-KEM-1024 public key");
-        let (ss, ct) = mlkem1024::encapsulate(&pk_obj);
+        let ek = EncapsulationKey::<MlKem1024>::new_from_slice(pk)
+            .expect("invalid ML-KEM-1024 encapsulation key");
+        let (ct, ss) = ek.encapsulate();
         (
             SharedSecret(
-                ss.as_bytes()
+                ss.as_slice()
                     .try_into()
                     .expect("ML-KEM-1024 shared secret must be 32 bytes"),
             ),
-            Ciphertext(ct.as_bytes().to_vec()),
+            Ciphertext(ct.as_slice().to_vec()),
         )
     }
 
     pub fn decapsulate(ct: &[u8], sk: &[u8]) -> SharedSecret {
-        use pqcrypto_mlkem::mlkem1024;
-        let ct_obj = mlkem1024::Ciphertext::from_bytes(ct)
+        let dk = DecapsulationKey::<MlKem1024>::new_from_slice(sk)
+            .expect("invalid ML-KEM-1024 decapsulation key");
+        let ss = dk
+            .decapsulate_slice(ct)
             .expect("invalid ML-KEM-1024 ciphertext");
-        let sk_obj = mlkem1024::SecretKey::from_bytes(sk)
-            .expect("invalid ML-KEM-1024 secret key");
-        let ss = mlkem1024::decapsulate(&ct_obj, &sk_obj);
         SharedSecret(
-            ss.as_bytes()
+            ss.as_slice()
                 .try_into()
                 .expect("ML-KEM-1024 shared secret must be 32 bytes"),
         )
     }
 
     pub const fn public_key_bytes() -> usize {
-        pqcrypto_mlkem::mlkem1024::public_key_bytes()
+        1568
     }
 
     pub const fn secret_key_bytes() -> usize {
-        pqcrypto_mlkem::mlkem1024::secret_key_bytes()
+        64
     }
 
     pub const fn ciphertext_bytes() -> usize {
-        pqcrypto_mlkem::mlkem1024::ciphertext_bytes()
+        1568
     }
 
     pub const fn shared_secret_bytes() -> usize {
-        pqcrypto_mlkem::mlkem1024::shared_secret_bytes()
+        32
     }
 }
 

@@ -1,6 +1,7 @@
 use core::fmt;
-use pqcrypto_traits::sign::{
-    DetachedSignature, PublicKey as SignPublicKeyTrait, SecretKey as SignSecretKeyTrait,
+use ml_dsa::{
+    Generate, KeyExport, KeyInit, Keypair, MlDsa87, Signature as MlDsaSignature, Signer,
+    SigningKey, Verifier, VerifyingKey,
 };
 
 #[derive(Clone)]
@@ -56,40 +57,37 @@ impl MlDsa {
     }
 
     pub fn keypair() -> (SecretKey, PublicKey) {
-        use pqcrypto_mldsa::mldsa87;
-        let (pk, sk) = mldsa87::keypair();
+        let sk = SigningKey::<MlDsa87>::generate();
+        let vk = sk.verifying_key();
         (
-            SecretKey(sk.as_bytes().to_vec()),
-            PublicKey(pk.as_bytes().to_vec()),
+            SecretKey(sk.to_seed().as_slice().to_vec()),
+            PublicKey(vk.to_bytes().as_slice().to_vec()),
         )
     }
 
     pub fn sign(msg: &[u8], sk: &[u8]) -> Signature {
-        use pqcrypto_mldsa::mldsa87;
-        let sk_obj = mldsa87::SecretKey::from_bytes(sk).expect("invalid ML-DSA-87 secret key");
-        let sig = mldsa87::detached_sign(msg, &sk_obj);
-        Signature(sig.as_bytes().to_vec())
+        let key = SigningKey::<MlDsa87>::new_from_slice(sk).expect("invalid ML-DSA-87 signing key");
+        let sig = key.sign(msg);
+        Signature(sig.encode().as_slice().to_vec())
     }
 
     pub fn verify(msg: &[u8], sig: &[u8], pk: &[u8]) -> bool {
-        use pqcrypto_mldsa::mldsa87;
-        let pk_obj =
-            mldsa87::PublicKey::from_bytes(pk).expect("invalid ML-DSA-87 public key");
-        let sig_obj = mldsa87::DetachedSignature::from_bytes(sig)
-            .expect("invalid ML-DSA-87 signature");
-        mldsa87::verify_detached_signature(&sig_obj, msg, &pk_obj).is_ok()
+        let vk =
+            VerifyingKey::<MlDsa87>::new_from_slice(pk).expect("invalid ML-DSA-87 verifying key");
+        let sig_obj = MlDsaSignature::try_from(sig).expect("invalid ML-DSA-87 signature");
+        vk.verify(msg, &sig_obj).is_ok()
     }
 
     pub const fn public_key_bytes() -> usize {
-        pqcrypto_mldsa::mldsa87::public_key_bytes()
+        2592
     }
 
     pub const fn secret_key_bytes() -> usize {
-        pqcrypto_mldsa::mldsa87::secret_key_bytes()
+        32
     }
 
     pub const fn signature_bytes() -> usize {
-        pqcrypto_mldsa::mldsa87::signature_bytes()
+        4627
     }
 }
 

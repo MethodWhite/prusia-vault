@@ -1,6 +1,6 @@
 [package]
 name = "prusia-vault"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 authors = ["MethodWhite <methodwhite@proton.me>"]
 description = "Post-quantum cryptography and unified secure vault for the MethodWhite ecosystem"
@@ -10,7 +10,7 @@ repository = "https://github.com/MethodWhite/prusia-vault"
 [features]
 default = ["simple"]
 simple = ["serde", "serde_json", "sha2", "dirs"]
-pqc = ["simple", "aes-gcm", "pqcrypto-traits", "pqcrypto-mlkem", "pqcrypto-mldsa", "getrandom", "rand", "hex", "base64", "chrono"]
+pqc = ["simple", "aes-gcm", "ml-kem", "ml-dsa", "getrandom", "rand", "hex", "base64", "chrono"]
 tpm = []
 
 [dependencies]
@@ -24,9 +24,8 @@ dirs = { version = "5.0", optional = true }
 colored = { version = "2.1", optional = true }
 
 aes-gcm = { version = "0.11", optional = true }
-pqcrypto-traits = { version = "0.3.5", optional = true }
-pqcrypto-mlkem = { version = "0.1.1", optional = true }
-pqcrypto-mldsa = { version = "0.1.2", optional = true }
+ml-kem = { version = "0.3", optional = true, default-features = false, features = ["alloc", "getrandom", "zeroize"] }
+ml-dsa = { version = "0.1", optional = true, default-features = false, features = ["alloc", "getrandom", "rand_core", "zeroize"] }
 getrandom = { version = "0.2", optional = true }
 base64 = { version = "0.22", optional = true }
 rand = { version = "0.8", optional = true }
