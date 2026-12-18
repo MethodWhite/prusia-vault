@@ -1,66 +1,30 @@
-# 🏦 Prusia Vault
+# Prusia Vault
 
-Vault de criptografía post-cuántica basado en prusia-core
+Prusia Vault is a Rust cryptography/vault component used by optional integrations in the MethodWhite ecosystem. This repository is **not an independently validated production wallet** and is not, by itself, evidence that any consuming product has end-to-end post-quantum protection.
 
-## Descripción
+## Status
 
-Repositorio privado del ecosistema MethodWhite. Contiene implementación crítica de seguridad y criptografía post-cuántica.
+- Cargo package version: `0.3.0`.
+- The default feature set is `simple`; the `pqc` feature is optional and must be explicitly enabled by downstream crates.
+- Review the exact source and feature configuration before relying on a cryptographic operation. Do not use the default build as a claim of PQC support.
+- This code is not a blockchain, token issuer, wallet user interface, or settlement service.
 
-## Características Principales
-
-- PQC Vault implementation
-- Kyber KEM encapsulation/decapsulation
-- Dilithium signatures
-- AES-GCM hybrid encryption
-- Secure key management
-- Session key rotation
-
-## Instalación
+## Build and test
 
 ```bash
-git clone git@github.com:MethodWhite/prusia-vault.git
-cd prusia-vault
+cargo check --locked
+cargo test --locked
+cargo test --locked --features pqc
 ```
 
-## Uso
+## License and distribution warning
 
-```bash
-# Ejemplo de uso básico
-# (Ver documentación interna para detalles)
-```
+The repository's [`LICENSE`](LICENSE) contains proprietary/confidential terms and states that the software is not open source. It is the governing license text; this README and the Cargo `license-file` metadata do not grant additional rights. Obtain explicit written authorization from the rights holder before redistributing, sublicensing, publishing packages, or shipping this dependency to customers.
 
-## Estructura
+At the time this README was prepared, GitHub reported this repository as public while the license text restricted distribution. Public visibility is not a license grant. Resolve the visibility/rights mismatch and verify the actual intended license before any release. This documentation change does not alter repository visibility or determine legal rights.
 
-```
-src/
-├── lib.rs      # Punto de entrada principal
-├── core/       # Lógica de negocio
-└── utils/      # Utilidades
-```
+## Consumers
 
-## License
-
-**BUSL-1.1** (Business Source License 1.1)
-
-- ✅ Uso personal y educativo permitido
-- ❌ Uso comercial requiere licencia
-- ⚖️ Violaciones: 100% de ganancias + $150,000 por violación
-
-Contacto para licencias comerciales: methodwhite@proton.me
-
-## Security
-
-Este repositorio contiene código sensible de seguridad. Por favor reporta cualquier vulnerabilidad de forma responsable a: methodwhite@proton.me
-
-## Contributing
-
-Este es un repositorio privado. Solo contribuidores autorizados pueden hacer push.
-
-## Contact
-
-- Email: methodwhite@proton.me
-- GitHub: @MethodWhite
-
----
-
-*Parte del ecosistema MethodWhite - AI Security & Orchestration*
+- [Synapsis Core](https://github.com/MethodWhite/synapsis-core) optionally references this crate for PQC code.
+- [Synapsis](https://github.com/MethodWhite/synapsis) is the MCP application; its PQC transport behavior is documented separately.
+- [Klidara](https://github.com/MethodWhite/klidara) has a separate EVM/x402 compatibility boundary; this crate does not make its current wallet or on-chain signatures post-quantum.
